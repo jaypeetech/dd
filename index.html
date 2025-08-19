@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Orders Dashboard - DormRoom-Store</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .loader { border: 4px solid #e5e7eb; border-top: 4px solid #dc2626; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; margin: 20px auto; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900">
+
+    <header class="bg-white shadow-sm">
+        <div class="container mx-auto px-6 py-4">
+            <h1 class="text-2xl font-extrabold">DormRoom<span class="text-red-600">Store</span> Orders</h1>
+        </div>
+    </header>
+
+    <main class="container mx-auto px-6 py-8">
+        <section id="manage-orders">
+            <h2 class="text-2xl font-bold mb-4">Recent Orders</h2>
+            <div id="order-list" class="space-y-4">
+                <!-- Orders will be loaded here -->
+                <div class="loader"></div>
+            </div>
+        </section>
+    </main>
+
+    <div id="notification-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center hidden z-50 p-4">
+        <div class="bg-white p-8 rounded-lg shadow-xl text-center max-w-sm mx-auto">
+            <p id="notification-message" class="text-lg font-medium"></p>
+            <button id="close-notification-btn" class="mt-6 bg-red-600 text-white py-2 px-6 rounded-lg">Close</button>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, onSnapshot, query, orderBy } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        
+        const firebaseConfig = {
+            apiKey: "AIzaSyCJ-f1riF1PoepLpEKSDTVSDhZ7U5c1Cuw",
+            authDomain: "hostelpencil-store.firebaseapp.com",
+            projectId: "hostelpencil-store",
+            storageBucket: "hostelpencil-store.appspot.com",
+            messagingSenderId: "254401224269",
+            appId: "1:254401224269:web:3c4e07bc7c1323e4ee4604"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const appId = 'hostelpencil-store';
+
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                listenForOrderChanges();
+            } else {
+                try { await signInAnonymously(auth); } catch (error) { showNotification("Error: Could not connect."); }
+            }
+        });
+
+        const orderListDiv = document.getElementById('order-list');
+
+        function listenForOrderChanges() {
+            const orderCollectionRef = collection(db, `/artifacts/${appId}/public/data/orders`);
+            const q = query(orderCollectionRef, orderBy("createdAt", "desc"));
+            onSnapshot(q, (snap) => {
+                orderListDiv.innerHTML = '';
+                if (snap.empty) { 
+                    orderListDiv.innerHTML = '<p class="p-4 text-center bg-white rounded-lg shadow-sm">No orders received yet.</p>'; 
+                    return; 
+                }
+                snap.docs.forEach(doc => {
+                    const order = { id: doc.id, ...doc.data() };
+                    const date = order.createdAt ? new Date(order.createdAt.seconds * 1000).toLocaleString() : 'N/A';
+                    let statusColor = 'text-yellow-600';
+                    if (order.status === 'Completed' || order.status === 'Paid & Confirmed') statusColor = 'text-green-600';
+                    if (order.status === 'Cancelled') statusColor = 'text-red-600';
+
+                    const orderCard = `
+                        <div class="bg-white p-6 rounded-lg shadow-sm">
+                            <div class="flex justify-between items-start">
+                                <div>
+                                    <p class="font-bold text-lg">${order.customerName}</p>
+                                    <p class="text-sm text-slate-600">${order.hostelRoom}</p>
+                                    <div class="flex items-center space-x-2 mt-2">
+                                        <p class="text-sm font-semibold text-slate-800">${order.phoneNumber}</p>
+                                        <button data-phone="${order.phoneNumber}" class="copy-btn bg-slate-200 text-slate-700 text-xs font-bold py-1 px-2 rounded hover:bg-slate-300">Copy</button>
+                                        <a href="tel:${order.phoneNumber}" class="call-btn bg-green-500 text-white text-xs font-bold py-1 px-2 rounded hover:bg-green-600">Call</a>
+                                    </div>
+                                    <p class="text-xs text-slate-500 mt-1"><em>${date}</em></p>
+                                </div>
+                                <div class="text-right">
+                                    <p class="font-bold text-lg text-red-600">₹${order.totalAmount.toFixed(2)}</p>
+                                    <p class="text-sm font-bold ${statusColor}">${order.status}</p>
+                                </div>
+                            </div>
+                            <p class="mt-4 bg-slate-50 p-3 rounded-md text-sm">${order.orderItems}</p>
+                        </div>
+                    `;
+                    orderListDiv.innerHTML += orderCard;
+                });
+                attachOrderActionListeners();
+            });
+        }
+
+        function attachOrderActionListeners() {
+            document.querySelectorAll('.copy-btn').forEach(button => {
+                button.addEventListener('click', (e) => {
+                    const phoneNumber = e.target.dataset.phone;
+                    const tempTextarea = document.createElement('textarea');
+                    tempTextarea.value = phoneNumber;
+                    document.body.appendChild(tempTextarea);
+                    tempTextarea.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(tempTextarea);
+                    showNotification(`Copied ${phoneNumber} to clipboard!`);
+                });
+            });
+        }
+
+        const notificationModal = document.getElementById('notification-modal');
+        const notificationMessage = document.getElementById('notification-message');
+        const closeNotificationBtn = document.getElementById('close-notification-btn');
+        function showNotification(message) { notificationMessage.textContent = message; notificationModal.classList.remove('hidden'); }
+        closeNotificationBtn.addEventListener('click', () => notificationModal.classList.add('hidden'));
+    </script>
+</body>
+</html>
